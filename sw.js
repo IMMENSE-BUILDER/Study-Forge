@@ -1,4 +1,4 @@
-const CACHE_NAME = 'study-forge-v0.6.85';
+const CACHE_NAME = 'study-forge-v0.6.86';
 const ASSETS = [
     './',
     './index.html',

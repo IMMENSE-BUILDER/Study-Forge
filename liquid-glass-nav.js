@@ -47,6 +47,55 @@
     return [position, speed];
   }
 
+  /* A glass canvas is composited by the browser at the device ratio: whenever the
+     backing store is smaller, every rim is upscaled and its rounded edges turn into
+     visible stair-steps (worst on a 3x phone while the nav droplet expands). Render
+     at the device ratio, bounded by a total-pixel budget, and let only a surface that
+     sustains slow frames drop a tier — v0.6.85's 1.25 stays the floor. */
+  var GLASS_MAX_DPR = 3;
+  var GLASS_PIXEL_BUDGET = 2200000;
+  var GLASS_DPR_FLOOR = 1.25;
+  var GLASS_QUALITY_STEPS = [1, 0.8, 0.66, 0.5];
+  var GLASS_SLOW_FRAME_MS = 28;
+  var GLASS_SLOW_FRAME_MIN = 8;
+  var GLASS_SLOW_TIME_MS = 700;
+
+  function glassPixelRatio(cssWidth, cssHeight, qualityStep) {
+    var device = window.devicePixelRatio || 1;
+    var fit = Math.sqrt(GLASS_PIXEL_BUDGET / Math.max(1, cssWidth * cssHeight));
+    var full = Math.min(device, GLASS_MAX_DPR, Math.max(1, fit));
+    var tier = GLASS_QUALITY_STEPS[clamp(qualityStep || 0, 0, GLASS_QUALITY_STEPS.length - 1)];
+    return Math.max(Math.min(device, GLASS_DPR_FLOOR), full * tier);
+  }
+
+  /** Per-surface frame budget: steps resolution down only on sustained misses. */
+  function createGlassQualityBudget() {
+    var step = 0;
+    var slowFrames = 0;
+    var slowMs = 0;
+    return {
+      step: function () {
+        return step;
+      },
+      sample: function (frameMs) {
+        if (frameMs > GLASS_SLOW_FRAME_MS) {
+          slowFrames++;
+          slowMs += frameMs;
+        } else {
+          slowFrames = Math.max(0, slowFrames - 1);
+          slowMs = Math.max(0, slowMs - frameMs);
+        }
+        if (step >= GLASS_QUALITY_STEPS.length - 1 || slowFrames < GLASS_SLOW_FRAME_MIN || slowMs < GLASS_SLOW_TIME_MS) {
+          return false;
+        }
+        step++;
+        slowFrames = 0;
+        slowMs = 0;
+        return true;
+      }
+    };
+  }
+
   /** Detect whether Chromium's SVG url() backdrop-filter pipeline is supported. */
   var isCoarseDevice = typeof window !== 'undefined' && typeof window.matchMedia === 'function' &&
     window.matchMedia('(pointer: coarse)').matches;
@@ -737,7 +786,7 @@
     };
   }
 
-  function createSurfaceGlassWebGL(canvas) {
+  function createSurfaceGlassWebGL(canvas, qualityStep) {
     var uNames = [
       'u_resolution', 'u_size', 'u_dpr', 'u_pill', 'u_radius',
       'u_lens', 'u_lensRadius', 'u_lensLift',
@@ -757,7 +806,7 @@
       if (destroyed) return;
       cssWidth = Math.max(1, w);
       cssHeight = Math.max(1, h);
-      dpr = Math.min(window.devicePixelRatio || 1, isCoarseDevice ? 1.25 : 2);
+      dpr = glassPixelRatio(cssWidth, cssHeight, qualityStep ? qualityStep() : 0);
       var pw = Math.max(1, Math.round(cssWidth * dpr));
       var ph = Math.max(1, Math.round(cssHeight * dpr));
       if (canvas.width !== pw || canvas.height !== ph) {
@@ -1042,7 +1091,7 @@
     '}'
   ].join('\n');
 
-  function createHeaderGlassWebGL(canvas) {
+  function createHeaderGlassWebGL(canvas, qualityStep) {
     var uNames = [
       'u_resolution', 'u_size', 'u_dpr', 'u_count',
       'u_rects', 'u_radii', 'u_tints', 'u_press',
@@ -1062,7 +1111,7 @@
       if (destroyed) return;
       cssWidth = Math.max(1, w);
       cssHeight = Math.max(1, h);
-      dpr = Math.min(window.devicePixelRatio || 1, isCoarseDevice ? 1.25 : 2);
+      dpr = glassPixelRatio(cssWidth, cssHeight, qualityStep ? qualityStep() : 0);
       var pw = Math.max(1, Math.round(cssWidth * dpr));
       var ph = Math.max(1, Math.round(cssHeight * dpr));
       if (canvas.width !== pw || canvas.height !== ph) {
@@ -1165,7 +1214,8 @@
     hostEl.insertBefore(refractLayer, canvas);
     hostEl.classList.add('sf-lg-surface', 'sf-lg-ready');
 
-    var renderer = createSurfaceGlassWebGL(canvas);
+    var quality = createGlassQualityBudget();
+    var renderer = createSurfaceGlassWebGL(canvas, quality.step);
     hostEl.dataset.lgWebgl = renderer ? '1' : '0';
 
     var useSvgRefract = sharedSvgSupported;
@@ -1485,10 +1535,14 @@
     function tick(now) {
       rafId = 0;
       if (sleeping || document.hidden) return;
-      var dt = lastNow ? clamp((now - lastNow) / 1000, 0, 1 / 12) : 1 / 60;
+      var rawMs = lastNow ? now - lastNow : 1000 / 60;
+      var dt = clamp(rawMs / 1000, 0, 1 / 12);
       lastNow = now;
 
       var still = sharedMotionQuery && sharedMotionQuery.matches;
+      if (!still && quality.sample(rawMs) && renderer) {
+        renderer.resize(metrics.width + bleedX * 2, metrics.height + bleedY * 2);
+      }
       if (still) {
         anim.lensX = anim.targetLensX;
         anim.lensW = anim.targetLensW;
@@ -1679,7 +1733,8 @@
     headerEl.insertBefore(refractHost, canvas);
     headerEl.classList.add('sf-lg-header', 'sf-lg-ready');
 
-    var renderer = createHeaderGlassWebGL(canvas);
+    var quality = createGlassQualityBudget();
+    var renderer = createHeaderGlassWebGL(canvas, quality.step);
     headerEl.dataset.lgWebgl = renderer ? '1' : '0';
 
     var useSvgRefract = sharedSvgSupported;
@@ -1895,11 +1950,15 @@
     function tick(now) {
       rafId = 0;
       if (sleeping || document.hidden) return;
-      var dt = lastNow ? clamp((now - lastNow) / 1000, 0, 1 / 12) : 1 / 60;
+      var rawMs = lastNow ? now - lastNow : 1000 / 60;
+      var dt = clamp(rawMs / 1000, 0, 1 / 12);
       lastNow = now;
 
       var still = sharedMotionQuery && sharedMotionQuery.matches;
       var moving = false;
+      if (!still && quality.sample(rawMs) && renderer) {
+        renderer.resize(hdrMetrics.width, hdrMetrics.height + bleedY * 2);
+      }
 
       if (still) {
         anim.pull = 0;

@@ -1,7 +1,7 @@
 {
   "app": "StudyForged",
-  "versionCode": 145,
-  "latest": "v0.6.85",
-  "notes": "Mobile performance & responsiveness optimization: eliminated software SVG feDisplacementMap backdrop-filter passes and full-viewport .grain blend compositing on coarse-pointer phones, capped mobile WebGL DPR at 1.25 with early-out + reduced raymarch steps, fixed switchTab synchronous scroll reflow, idle-prewarmed Ask AI surfaces + deferred input focus past slide transition, skipped touch tap DOM spark bursts, and moved KaTeX/Confetti CDN loads post-load.",
+  "versionCode": 146,
+  "latest": "v0.6.86",
+  "notes": "Crisp liquid-glass at device resolution: glass canvases render at the device pixel ratio (capped at 3x and by a 2.2M-pixel backing-store budget) instead of 1.25x on phones, so expanding nav droplets and sliding Ask AI surfaces no longer show stair-stepped glass edges; a per-surface frame budget steps resolution down only on sustained slow frames.",
   "apkUrl": ""
 }
