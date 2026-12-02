@@ -1234,6 +1234,8 @@ label {
   height: calc(100% + var(--lg-bleed-y, 14px) * 2);
   pointer-events: none;
   z-index: 1;
+  /* Keep the glass raster smoothly resampled — never nearest-neighbour — while the compositor expands it. */
+  image-rendering: auto;
 }
 
 .sf-lg-surface.sf-lg-ready > *:not(.sf-lg-refract):not(.sf-lg-canvas):not(.sf-lg-pill-fallback) {

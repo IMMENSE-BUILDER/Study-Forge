@@ -11,7 +11,7 @@ Sec-E class timetable with a Today agenda layer. **No backend, no database, no a
 requires nothing (the old fake "One-Click Login (Bypass)" gate was removed in v0.6.45). All user data lives
 in the browser's `localStorage` on the device.
 
-Status: live in production at `https://study-forged.vercel.app` (also `https://studyforged.vercel.app`) and `https://studyforged.netlify.app` (currently **v0.6.85** [build 145]). AI buddy, voice,
+Status: live in production at `https://study-forged.vercel.app` (also `https://studyforged.vercel.app`) and `https://studyforged.netlify.app` (currently **v0.6.86** [build 146]). AI buddy, voice,
 and most editing still happen through the local dev loop (PC + USB). No test suite; verification is
 `node --check` + purpose-built smoke harnesses + live serve checks (see §6).
 
@@ -173,7 +173,13 @@ python readpdf.py / readscheme*.py / analyze_*.py  # pypdf-based, live in Temp/o
 
 ## 7. Current Status / Important Notes
 
-Recent major changes (Nov 2026, now v0.6.85):
+Recent major changes (Dec 2026, now v0.6.86):
+- v0.6.86 (Build 146):
+  - **Crisp glass at device resolution (`liquid-glass-nav.js`, `styles.css`)**: the WebGL glass backing store was capped at `1.25` device px per CSS px on coarse-pointer devices (v0.6.85), so a 3x phone upscaled every canvas 2.4x and curved rims turned into visible stair-steps — worst while the nav droplet expanded and the Ask AI surfaces slid in. `glassPixelRatio()` now renders at the device ratio, capped at `3` and by a `2.2M` pixel backing-store budget (`GLASS_MAX_DPR` / `GLASS_PIXEL_BUDGET`), and `.sf-lg-canvas` pins `image-rendering: auto`. Desktop DPR2 output is unchanged (the canvas was already native there).
+  - **Adaptive fallback, not a blanket cap**: `createGlassQualityBudget()` tracks each surface's own frame intervals while it animates and steps resolution down one tier (`1 / 0.8 / 0.66 / 0.5`, floor `1.25`) only once at least `8` frames slower than `28 ms` have cost `700 ms` (`GLASS_SLOW_FRAME_MS` / `GLASS_SLOW_FRAME_MIN` / `GLASS_SLOW_TIME_MS`); each fast frame refunds its own duration, so isolated hitches never accumulate. The step is sticky for the session; a normal press/slide animation on a device that holds 60 fps never reaches the threshold.
+  - Verified by headless Chromium frame capture (Pixel-class DPR3 coarse-pointer emulation and DPR2 desktop): the droplet and Ask AI pill rims are smooth at every captured expansion frame, and desktop renders are byte-identical to v0.6.85. Measured in the same harness, the added fragments cost frame time on a *software* rasterizer (SwiftShader) — that number is not representative of a phone GPU, which is what the adaptive floor exists for.
+  - Not the cause, checked and left alone: `buildRayTracedDisplacementURL()`'s 180 px displacement map (building it at 468 px and 936 px produced identical output — the blocky SVG refraction on desktop is Chromium's backdrop-filter rasterization, not `feImage` upscaling), and cached-raster stretching during `#aiPage`'s `0.30s` transform (frozen mid-slide frames at native DPR are crisp).
+  - Triple bump `v0.6.86` / `versionCode: 146` / `CACHE_NAME: study-forge-v0.6.86`.
 - v0.6.85 (Build 145):
   - **Mobile responsiveness, swipe & Ask AI transition optimization (`liquid-glass-nav.js`, `styles.css`, `script.js`, `index.html`)**: bypassed heavy multi-pass SVG `feDisplacementMap` backdrop-filters on coarse-pointer (`pointer: coarse`) mobile devices (using hardware-accelerated CSS frosted blur + live WebGL 3D crystal glass), removed fixed full-viewport `.grain` `mix-blend-mode: multiply` blend overhead on mobile, removed stacked inner `backdrop-filter` blur passes on scrolling cards under `(pointer: coarse)`, and added `touch-action: manipulation` + `overscroll-behavior-y: contain`.
   - **WebGL & CPU displacement optimization (`liquid-glass-nav.js`)**: capped WebGL `dpr` to `1.25` on coarse-pointer devices, added outer-bleed early-out (`outerDist > 16.0`) and tightened SDF raymarch step bounds (`24/18` enter/exit), eliminated heap allocations inside `buildRayTracedDisplacementURL` at 0.5x map resolution, ignored passive touch `pointermove` WebGL wakeups outside active tab scrubbing, idle-prewarmed `#aiPage` WebGL controllers (`scheduleIdleWarmup()` + `ensureAllAiControllersStaggered()`), and slept main WebGL surfaces while Ask AI is open.
